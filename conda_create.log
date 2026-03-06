@@ -1,0 +1,179 @@
+2 channel Terms of Service accepted
+Channels:
+ - pytorch
+ - conda-forge
+ - defaults
+Platform: linux-64
+Collecting package metadata (repodata.json): - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / done
+Solving environment: \ | done
+
+
+==> WARNING: A newer version of conda exists. <==
+    current version: 25.9.0
+    latest version: 25.11.1
+
+Please update conda by running
+
+    $ conda update -n base -c defaults conda
+
+
+
+Downloading and Extracting Packages: ...working...cudatoolkit-11.3.1   | 603.5 MB  |            |   0% 
+liblzma-devel-5.8.2  | 454 KB    |            |   0% [A
+
+liblzma-5.8.2        | 111 KB    |            |   0% [A[A
+
+
+xz-tools-5.8.2       | 94 KB     |            |   0% [A[A[A
+
+
+
+xz-gpl-tools-5.8.2   | 33 KB     |            |   0% [A[A[A[A
+
+
+
+
+xz-5.8.2             | 24 KB     |            |   0% [A[A[A[A[A
+
+
+xz-tools-5.8.2       | 94 KB     | #7         |  17% [A[A[A
+
+
+
+xz-gpl-tools-5.8.2   | 33 KB     | ####8      |  49% [A[A[A[A
+liblzma-devel-5.8.2  | 454 KB    | 3          |   4% [Acudatoolkit-11.3.1   | 603.5 MB  |            |   0% 
+
+
+xz-tools-5.8.2       | 94 KB     | ###4       |  34% [A[A[A
+
+
+
+xz-gpl-tools-5.8.2   | 33 KB     | #########7 |  97% [A[A[A[A
+
+
+
+xz-gpl-tools-5.8.2   | 33 KB     | ########## | 100% [A[A[A[A
+
+
+
+xz-gpl-tools-5.8.2   | 33 KB     | ########## | 100% [A[A[A[A
+liblzma-devel-5.8.2  | 454 KB    | 7          |   7% [Acudatoolkit-11.3.1   | 603.5 MB  |            |   0% 
+
+
+xz-tools-5.8.2       | 94 KB     | #####1     |  51% [A[A[A
+liblzma-devel-5.8.2  | 454 KB    | #          |  11% [A
+
+
+xz-tools-5.8.2       | 94 KB     | ########5  |  85% [A[A[Acudatoolkit-11.3.1   | 603.5 MB  |            |   0% 
+
+
+xz-tools-5.8.2       | 94 KB     | ########## | 100% [A[A[A
+
+
+xz-tools-5.8.2       | 94 KB     | ########## | 100% [A[A[A
+liblzma-devel-5.8.2  | 454 KB    | #4         |  14% [Acudatoolkit-11.3.1   | 603.5 MB  |            |   0% 
+
+
+
+
+xz-5.8.2             | 24 KB     | ######7    |  68% [A[A[A[A[A
+
+
+
+
+xz-5.8.2             | 24 KB     | ########## | 100% [A[A[A[A[A
+
+
+
+
+xz-5.8.2             | 24 KB     | ########## | 100% [A[A[A[A[A
+liblzma-devel-5.8.2  | 454 KB    | ##1        |  21% [Acudatoolkit-11.3.1   | 603.5 MB  |            |   0% cudatoolkit-11.3.1   | 603.5 MB  |            |   0% 
+liblzma-devel-5.8.2  | 454 KB    | ##8        |  28% [A
+
+liblzma-5.8.2        | 111 KB    | #4         |  14% [A[Acudatoolkit-11.3.1   | 603.5 MB  |            |   0% 
+liblzma-devel-5.8.2  | 454 KB    | ###8       |  39% [Acudatoolkit-11.3.1   | 603.5 MB  |            |   0% 
+liblzma-devel-5.8.2  | 454 KB    | ####9      |  49% [Acudatoolkit-11.3.1   | 603.5 MB  |            |   0% 
+liblzma-devel-5.8.2  | 454 KB    | #####9     |  60% [A
+
+liblzma-5.8.2        | 111 KB    | ##8        |  29% [A[Acudatoolkit-11.3.1   | 603.5 MB  |            |   0% 
+liblzma-devel-5.8.2  | 454 KB    | #######7   |  78% [A
+liblzma-devel-5.8.2  | 454 KB    | ########## | 100% [Acudatoolkit-11.3.1   | 603.5 MB  |            |   0% 
+
+liblzma-5.8.2        | 111 KB    | ####3      |  43% [A[A
+liblzma-devel-5.8.2  | 454 KB    | ########## | 100% [A
+liblzma-devel-5.8.2  | 454 KB    | ########## | 100% [Acudatoolkit-11.3.1   | 603.5 MB  |            |   0% 
+
+liblzma-5.8.2        | 111 KB    | #####7     |  58% [A[Acudatoolkit-11.3.1   | 603.5 MB  |            |   0% cudatoolkit-11.3.1   | 603.5 MB  |            |   0% 
+
+liblzma-5.8.2        | 111 KB    | ########6  |  87% [A[A
+
+liblzma-5.8.2        | 111 KB    | ########## | 100% [A[A
+
+liblzma-5.8.2        | 111 KB    | ########## | 100% [A[Acudatoolkit-11.3.1   | 603.5 MB  |            |   0% cudatoolkit-11.3.1   | 603.5 MB  |            |   0% cudatoolkit-11.3.1   | 603.5 MB  |            |   0% cudatoolkit-11.3.1   | 603.5 MB  |            |   0% cudatoolkit-11.3.1   | 603.5 MB  |            |   0% cudatoolkit-11.3.1   | 603.5 MB  |            |   0% cudatoolkit-11.3.1   | 603.5 MB  |            |   1% cudatoolkit-11.3.1   | 603.5 MB  |            |   1% cudatoolkit-11.3.1   | 603.5 MB  |            |   1% cudatoolkit-11.3.1   | 603.5 MB  | 1          |   1% cudatoolkit-11.3.1   | 603.5 MB  | 1          |   1% cudatoolkit-11.3.1   | 603.5 MB  | 1          |   2% cudatoolkit-11.3.1   | 603.5 MB  | 2          |   2% cudatoolkit-11.3.1   | 603.5 MB  | 2          |   2% cudatoolkit-11.3.1   | 603.5 MB  | 2          |   3% cudatoolkit-11.3.1   | 603.5 MB  | 3          |   4% cudatoolkit-11.3.1   | 603.5 MB  | 4          |   4% cudatoolkit-11.3.1   | 603.5 MB  | 4          |   5% cudatoolkit-11.3.1   | 603.5 MB  | 5          |   6% cudatoolkit-11.3.1   | 603.5 MB  | 6          |   6% cudatoolkit-11.3.1   | 603.5 MB  | 6          |   7% cudatoolkit-11.3.1   | 603.5 MB  | 7          |   8% cudatoolkit-11.3.1   | 603.5 MB  | 8          |   8% cudatoolkit-11.3.1   | 603.5 MB  | 9          |   9% cudatoolkit-11.3.1   | 603.5 MB  | #          |  10% cudatoolkit-11.3.1   | 603.5 MB  | #1         |  11% cudatoolkit-11.3.1   | 603.5 MB  | #2         |  12% cudatoolkit-11.3.1   | 603.5 MB  | #3         |  13% cudatoolkit-11.3.1   | 603.5 MB  | #3         |  14% cudatoolkit-11.3.1   | 603.5 MB  | #4         |  15% cudatoolkit-11.3.1   | 603.5 MB  | #5         |  16% cudatoolkit-11.3.1   | 603.5 MB  | #6         |  16% cudatoolkit-11.3.1   | 603.5 MB  | #7         |  17% cudatoolkit-11.3.1   | 603.5 MB  | #7         |  18% cudatoolkit-11.3.1   | 603.5 MB  | #8         |  19% cudatoolkit-11.3.1   | 603.5 MB  | #9         |  20% cudatoolkit-11.3.1   | 603.5 MB  | ##         |  21% cudatoolkit-11.3.1   | 603.5 MB  | ##1        |  22% cudatoolkit-11.3.1   | 603.5 MB  | ##2        |  22% cudatoolkit-11.3.1   | 603.5 MB  | ##3        |  23% cudatoolkit-11.3.1   | 603.5 MB  | ##4        |  24% cudatoolkit-11.3.1   | 603.5 MB  | ##5        |  25% cudatoolkit-11.3.1   | 603.5 MB  | ##5        |  26% cudatoolkit-11.3.1   | 603.5 MB  | ##6        |  27% cudatoolkit-11.3.1   | 603.5 MB  | ##7        |  28% cudatoolkit-11.3.1   | 603.5 MB  | ##8        |  29% cudatoolkit-11.3.1   | 603.5 MB  | ##9        |  30% cudatoolkit-11.3.1   | 603.5 MB  | ###        |  30% cudatoolkit-11.3.1   | 603.5 MB  | ###1       |  31% cudatoolkit-11.3.1   | 603.5 MB  | ###1       |  32% cudatoolkit-11.3.1   | 603.5 MB  | ###2       |  33% cudatoolkit-11.3.1   | 603.5 MB  | ###3       |  34% cudatoolkit-11.3.1   | 603.5 MB  | ###4       |  34% cudatoolkit-11.3.1   | 603.5 MB  | ###5       |  35% cudatoolkit-11.3.1   | 603.5 MB  | ###6       |  36% cudatoolkit-11.3.1   | 603.5 MB  | ###6       |  37% cudatoolkit-11.3.1   | 603.5 MB  | ###7       |  38% cudatoolkit-11.3.1   | 603.5 MB  | ###8       |  39% cudatoolkit-11.3.1   | 603.5 MB  | ###9       |  39% cudatoolkit-11.3.1   | 603.5 MB  | ####       |  40% cudatoolkit-11.3.1   | 603.5 MB  | ####1      |  41% cudatoolkit-11.3.1   | 603.5 MB  | ####2      |  42% cudatoolkit-11.3.1   | 603.5 MB  | ####2      |  43% cudatoolkit-11.3.1   | 603.5 MB  | ####3      |  44% cudatoolkit-11.3.1   | 603.5 MB  | ####4      |  44% cudatoolkit-11.3.1   | 603.5 MB  | ####5      |  45% cudatoolkit-11.3.1   | 603.5 MB  | ####6      |  46% cudatoolkit-11.3.1   | 603.5 MB  | ####6      |  47% cudatoolkit-11.3.1   | 603.5 MB  | ####7      |  48% cudatoolkit-11.3.1   | 603.5 MB  | ####8      |  49% cudatoolkit-11.3.1   | 603.5 MB  | ####9      |  50% cudatoolkit-11.3.1   | 603.5 MB  | #####      |  51% cudatoolkit-11.3.1   | 603.5 MB  | #####1     |  52% cudatoolkit-11.3.1   | 603.5 MB  | #####2     |  52% cudatoolkit-11.3.1   | 603.5 MB  | #####3     |  53% cudatoolkit-11.3.1   | 603.5 MB  | #####4     |  54% cudatoolkit-11.3.1   | 603.5 MB  | #####5     |  55% cudatoolkit-11.3.1   | 603.5 MB  | #####5     |  56% cudatoolkit-11.3.1   | 603.5 MB  | #####6     |  57% cudatoolkit-11.3.1   | 603.5 MB  | #####7     |  58% cudatoolkit-11.3.1   | 603.5 MB  | #####8     |  58% cudatoolkit-11.3.1   | 603.5 MB  | #####9     |  59% cudatoolkit-11.3.1   | 603.5 MB  | ######     |  60% cudatoolkit-11.3.1   | 603.5 MB  | ######     |  61% cudatoolkit-11.3.1   | 603.5 MB  | ######1    |  61% cudatoolkit-11.3.1   | 603.5 MB  | ######2    |  62% cudatoolkit-11.3.1   | 603.5 MB  | ######2    |  63% cudatoolkit-11.3.1   | 603.5 MB  | ######3    |  64% cudatoolkit-11.3.1   | 603.5 MB  | ######4    |  65% cudatoolkit-11.3.1   | 603.5 MB  | ######5    |  66% cudatoolkit-11.3.1   | 603.5 MB  | ######6    |  67% cudatoolkit-11.3.1   | 603.5 MB  | ######7    |  68% cudatoolkit-11.3.1   | 603.5 MB  | ######8    |  69% cudatoolkit-11.3.1   | 603.5 MB  | ######9    |  70% cudatoolkit-11.3.1   | 603.5 MB  | #######    |  71% cudatoolkit-11.3.1   | 603.5 MB  | #######1   |  72% cudatoolkit-11.3.1   | 603.5 MB  | #######2   |  73% cudatoolkit-11.3.1   | 603.5 MB  | #######3   |  74% cudatoolkit-11.3.1   | 603.5 MB  | #######4   |  74% cudatoolkit-11.3.1   | 603.5 MB  | #######5   |  75% cudatoolkit-11.3.1   | 603.5 MB  | #######6   |  76% cudatoolkit-11.3.1   | 603.5 MB  | #######7   |  77% cudatoolkit-11.3.1   | 603.5 MB  | #######7   |  78% cudatoolkit-11.3.1   | 603.5 MB  | #######8   |  79% cudatoolkit-11.3.1   | 603.5 MB  | #######9   |  80% cudatoolkit-11.3.1   | 603.5 MB  | ########   |  81% cudatoolkit-11.3.1   | 603.5 MB  | ########1  |  81% cudatoolkit-11.3.1   | 603.5 MB  | ########2  |  82% cudatoolkit-11.3.1   | 603.5 MB  | ########3  |  83% cudatoolkit-11.3.1   | 603.5 MB  | ########4  |  84% cudatoolkit-11.3.1   | 603.5 MB  | ########4  |  85% cudatoolkit-11.3.1   | 603.5 MB  | ########5  |  86% cudatoolkit-11.3.1   | 603.5 MB  | ########6  |  87% cudatoolkit-11.3.1   | 603.5 MB  | ########7  |  88% cudatoolkit-11.3.1   | 603.5 MB  | ########8  |  89% cudatoolkit-11.3.1   | 603.5 MB  | ########9  |  90% cudatoolkit-11.3.1   | 603.5 MB  | #########  |  91% cudatoolkit-11.3.1   | 603.5 MB  | #########1 |  91% cudatoolkit-11.3.1   | 603.5 MB  | #########1 |  92% cudatoolkit-11.3.1   | 603.5 MB  | #########2 |  93% cudatoolkit-11.3.1   | 603.5 MB  | #########3 |  93% cudatoolkit-11.3.1   | 603.5 MB  | #########4 |  94% cudatoolkit-11.3.1   | 603.5 MB  | #########5 |  95% cudatoolkit-11.3.1   | 603.5 MB  | #########5 |  96% cudatoolkit-11.3.1   | 603.5 MB  | #########6 |  97% cudatoolkit-11.3.1   | 603.5 MB  | #########7 |  98% cudatoolkit-11.3.1   | 603.5 MB  | #########8 |  99% cudatoolkit-11.3.1   | 603.5 MB  | #########9 |  99% cudatoolkit-11.3.1   | 603.5 MB  | ########## | 100% cudatoolkit-11.3.1   | 603.5 MB  | ########## | 100%                                                      
+                                                     [A
+
+                                                     [A[A
+
+
+                                                     [A[A[A
+
+
+
+                                                     [A[A[A[A
+
+
+
+
+                                                     [A[A[A[A[A done
+Preparing transaction: - \ | / - \ | done
+Verifying transaction: - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | done
+Executing transaction: - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ By downloading and using the CUDA Toolkit conda packages, you accept the terms and conditions of the CUDA End User License Agreement (EULA): https://docs.nvidia.com/cuda/eula/index.html
+
+| / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - done
+Installing pip dependencies: | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / - \ | / Ran pip subprocess with arguments:
+['/home/aigc/miniconda3/envs/gaussian-new/bin/python', '-m', 'pip', 'install', '-U', '-r', '/data/data0/lnm/gaussian-splatting/condaenv.u4jb31r3.requirements.txt', '--exists-action=b']
+Pip subprocess output:
+Processing ./submodules/diff-gaussian-rasterization
+  Preparing metadata (setup.py): started
+  Preparing metadata (setup.py): finished with status 'done'
+Processing ./submodules/simple-knn
+  Preparing metadata (setup.py): started
+  Preparing metadata (setup.py): finished with status 'done'
+Processing ./submodules/fused-ssim
+  Preparing metadata (setup.py): started
+  Preparing metadata (setup.py): finished with status 'done'
+Collecting opencv-python
+  Using cached opencv_python-4.13.0.90-cp37-abi3-manylinux_2_28_x86_64.whl (72.9 MB)
+Collecting joblib
+  Using cached joblib-1.3.2-py3-none-any.whl (302 kB)
+Requirement already satisfied: numpy<2.0 in /home/aigc/miniconda3/envs/gaussian-new/lib/python3.7/site-packages (from opencv-python->-r /data/data0/lnm/gaussian-splatting/condaenv.u4jb31r3.requirements.txt (line 4)) (1.21.6)
+Building wheels for collected packages: diff_gaussian_rasterization, simple_knn, fused_ssim
+  Building wheel for diff_gaussian_rasterization (setup.py): started
+  Building wheel for diff_gaussian_rasterization (setup.py): still running...
+  Building wheel for diff_gaussian_rasterization (setup.py): finished with status 'done'
+  Created wheel for diff_gaussian_rasterization: filename=diff_gaussian_rasterization-0.0.0-cp37-cp37m-linux_x86_64.whl size=1728750 sha256=8eae91ffdf6f900cbb6f43ab1ecf985b439f7dd1aa2cd84fde7e581c40cdeec8
+  Stored in directory: /home/aigc/.cache/pip/wheels/68/4b/f6/8bc2d00054bac80bb71f7db122f961357b99efb0b7bb605018
+  Building wheel for simple_knn (setup.py): started
+  Building wheel for simple_knn (setup.py): still running...
+  Building wheel for simple_knn (setup.py): finished with status 'done'
+  Created wheel for simple_knn: filename=simple_knn-0.0.0-cp37-cp37m-linux_x86_64.whl size=1517416 sha256=87cb5e6810439dc15168d6bb641f55d911f858da92de1af2bc253970da621e91
+  Stored in directory: /home/aigc/.cache/pip/wheels/d0/d1/d7/6e855a0a75f904ead20b7f2f07c455e1084d6ec812deef68ec
+  Building wheel for fused_ssim (setup.py): started
+  Building wheel for fused_ssim (setup.py): still running...
+  Building wheel for fused_ssim (setup.py): finished with status 'done'
+  Created wheel for fused_ssim: filename=fused_ssim-0.0.0-cp37-cp37m-linux_x86_64.whl size=1250675 sha256=d6e855f7a749b89ec852ff13cf970b98f3f5de97a72fd55cda95fcd413aed6b1
+  Stored in directory: /home/aigc/.cache/pip/wheels/65/1b/d6/26cdceaade65ba6a029d875b75ab1de0e3c37ef2a2a763354b
+Successfully built diff_gaussian_rasterization simple_knn fused_ssim
+Installing collected packages: simple_knn, fused_ssim, diff_gaussian_rasterization, opencv-python, joblib
+Successfully installed diff_gaussian_rasterization-0.0.0 fused_ssim-0.0.0 joblib-1.3.2 opencv-python-4.13.0.90 simple_knn-0.0.0
+
+done
+#
+# To activate this environment, use
+#
+#     $ conda activate gaussian-new
+#
+# To deactivate an active environment, use
+#
+#     $ conda deactivate
+

@@ -1,0 +1,730 @@
+#
+# Copyright (C) 2023, Inria
+# GRAPHDECO research group, https://team.inria.fr/graphdeco
+# All rights reserved.
+#
+# This software is free for non-commercial, research and evaluation use
+# under the terms of the LICENSE.md file.
+#
+# For inquiries contact  george.drettakis@inria.fr
+#
+
+"""
+Extended training script for the 3D Gaussian Splatting project which adds an
+additional opacity‑based regularisation term to the optimisation.  During
+training, a dense volumetric tensor (stored as a .pt file) is loaded and
+converted to world coordinates.  At each optimisation iteration, a random
+mini‑batch of positions is sampled from this volume and the mixture of
+Gaussians defined by the current model is evaluated at these positions.  The
+resulting predicted opacities are compared to the ground truth values via an
+L1 loss, and the gradient is back‑propagated along with the standard image
+losses.  This encourages the Gaussians to maintain consistency with the
+precomputed density field throughout optimisation rather than only at
+initialisation.
+
+The implementation follows the approach outlined in the accompanying
+description: the tensor is loaded once at the start of training and mapped
+into world space using either legacy Y/Z swapping and scaling or metadata
+(voxel_scale and voxel_matrix) if provided.  During optimisation a user
+configurable number of random sample points from this tensor is used to
+compute the opacity loss.  To keep memory usage manageable when evaluating
+mixture densities across potentially many Gaussians, the evaluation is
+implemented in chunks: the Gaussians are processed in smaller blocks and the
+predicted opacity at each sample point is accumulated across blocks.
+
+This file is intended as a drop‑in replacement for the original training
+script.  Apart from the additional command line arguments and the added
+opacity loss term, the behaviour is identical to the reference implementation.
+
+"""
+
+import os
+import sys
+import json
+from pathlib import Path
+from random import randint
+import numpy as np
+import torch
+from tqdm import tqdm
+import uuid
+from utils.loss_utils import l1_loss, ssim
+from gaussian_renderer import render, network_gui
+from scene import Scene, GaussianModel
+from utils.general_utils import safe_state, get_expon_lr_func
+from utils.image_utils import psnr
+from argparse import ArgumentParser, Namespace
+from arguments import ModelParams, PipelineParams, OptimizationParams
+
+try:
+    from torch.utils.tensorboard import SummaryWriter
+    TENSORBOARD_FOUND = True
+except ImportError:
+    TENSORBOARD_FOUND = False
+
+try:
+    from fused_ssim import fused_ssim
+    FUSED_SSIM_AVAILABLE = True
+except ImportError:
+    FUSED_SSIM_AVAILABLE = False
+
+try:
+    from diff_gaussian_rasterization import SparseGaussianAdam
+    SPARSE_ADAM_AVAILABLE = True
+except ImportError:
+    SPARSE_ADAM_AVAILABLE = False
+
+# Disable TF32 to improve determinism across different hardware
+torch.backends.cuda.matmul.allow_tf32 = False
+torch.backends.cudnn.allow_tf32 = False
+
+
+def load_volume_xyz(path: Path) -> np.ndarray:
+    """
+    Load a PyTorch .pt tensor from disk and return a numpy array shaped (X, Y, Z).
+
+    The file may either contain a raw tensor or a dict wrapping a
+    single tensor.  Acceptable shapes are (X, Y, Z) or (X, Y, Z, 1).
+    Any singleton channel dimension is stripped.  The returned array
+    is always of dtype float64 to avoid precision loss when computing
+    coordinates.  This helper mirrors the behaviour of the density
+    conversion script used to initialise the Gaussians.
+    """
+    obj = torch.load(path, map_location="cpu")
+    if isinstance(obj, dict) and len(obj) == 1:
+        obj = next(iter(obj.values()))
+    if not torch.is_tensor(obj):
+        raise TypeError(f"Expected torch Tensor (or dict wrapping one), got: {type(obj)}")
+
+    # Flatten trailing singleton channel if present
+    if obj.dim() == 4 and obj.shape[-1] == 1:
+        obj = obj.squeeze(-1)
+
+    if obj.dim() != 3:
+        raise ValueError(f"Expected 3D volume, got shape: {tuple(obj.shape)}")
+
+    return obj.detach().double().cpu().numpy()
+
+
+def voxel_to_world_swap_yz_scaled(
+    x: np.ndarray,
+    y: np.ndarray,
+    z: np.ndarray,
+    shape_xyz: tuple,
+    center: tuple = (0.0, 0.0, 0.0),
+    hx: float = 0.25,
+    hy: float = 0.5,
+    hz: float = 0.25,
+    scale_all: float = 1.0,
+) -> np.ndarray:
+    """
+    Map voxel indices into a box in world space by normalizing to [0,1],
+    swapping Y and Z, and scaling.  This function is preserved for
+    backwards compatibility with the original behaviour used during
+    conversion of dense volumes to Gaussian particles.  The long axis
+    (original Y dimension) maps to the world Y axis by default.
+
+    Parameters
+    ----------
+    x, y, z : np.ndarray
+        Voxel indices in the (X, Y, Z) order.
+    shape_xyz : Tuple[int, int, int]
+        Dimensions of the volume (nx, ny, nz).
+    center : Tuple[float, float, float], default=(0,0,0)
+        Desired centre of the box in world space.
+    hx, hy, hz : float
+        Half extents of the box prior to scaling along world X, Y and Z.
+    scale_all : float, default=1.0
+        Additional uniform scale applied to all axes after mapping.
+
+    Returns
+    -------
+    coords : np.ndarray
+        Array of shape (N, 3) containing world coordinates.
+    """
+    nx, ny, nz = shape_xyz
+    cx, cy, cz = center
+
+    # normalize voxel centres to [0,1]
+    fx = (x.astype(np.float64) + 0.5) / nx
+    fy = (y.astype(np.float64) + 0.5) / ny
+    fz = (z.astype(np.float64) + 0.5) / nz
+
+    # map to [-1,1] and scale by half extents; swap Y/Z
+    wx = cx + (fx * 2.0 - 1.0) * hx
+    wy = cy + (fz * 2.0 - 1.0) * hy  # from original z
+    wz = cz + (fy * 2.0 - 1.0) * hz  # from original y
+
+    coords = np.stack([wx, wy, wz], axis=1).astype(np.float32)
+    # uniform scale around the centre
+    c = np.array([[cx, cy, cz]], dtype=np.float32)
+    coords = (coords - c) * float(scale_all) + c
+    return coords
+
+
+def voxel_to_world_using_meta(
+    x: np.ndarray,
+    y: np.ndarray,
+    z: np.ndarray,
+    shape_xyz: tuple,
+    voxel_scale: tuple,
+    voxel_matrix: list,
+    center: tuple = (0.0, 0.0, 0.0),
+    scale_all: float = 1.0,
+) -> np.ndarray:
+    """
+    Convert voxel indices to world coordinates using a scale vector and a
+    4×4 affine transformation matrix.  This follows the convention
+    adopted by the official 3D Gaussian Splatting implementation
+    whereby the voxel grid is first converted into physical units via
+    `voxel_scale` and then multiplied by `voxel_matrix` to obtain
+    world coordinates.  An optional additional uniform scaling can
+    expand or shrink the result about a specified centre.
+
+    Parameters
+    ----------
+    x, y, z : np.ndarray
+        Voxel indices in the (X, Y, Z) order.
+    shape_xyz : Tuple[int, int, int]
+        Dimensions of the volume (nx, ny, nz).
+    voxel_scale : Sequence[float]
+        A length‑3 sequence giving the physical extent of the voxel
+        grid along X, Y and Z.
+    voxel_matrix : Sequence[Sequence[float]]
+        A 4×4 homogeneous transform matrix mapping physical voxel
+        coordinates to world coordinates.  Only the upper 3×4 portion
+        is used here.
+    center : Tuple[float, float, float], default=(0,0,0)
+        Optional override for the centre of scaling when applying
+        `scale_all`.  Typically this is (0,0,0) so scaling happens
+        about the origin.
+    scale_all : float, default=1.0
+        Uniform scaling factor applied to the world coordinates
+        relative to `center` after the matrix transformation.
+
+    Returns
+    -------
+    coords : np.ndarray
+        Array of shape (N, 3) containing world coordinates computed
+        through the metadata transformation.
+    """
+    nx, ny, nz = shape_xyz
+    # Convert to physical units: offset by 0.5 so that integer indices
+    # map to voxel centres rather than edges.
+    xs = (x.astype(np.float64) + 0.5) / nx * float(voxel_scale[0])
+    ys = (y.astype(np.float64) + 0.5) / ny * float(voxel_scale[1])
+    zs = (z.astype(np.float64) + 0.5) / nz * float(voxel_scale[2])
+
+    # Compose into a (3,N) array of positions
+    pts = np.stack([xs, ys, zs], axis=0)  # shape (3, N)
+
+    # Extract rotation/scaling and translation from the 4×4 matrix.
+    vm = np.asarray(voxel_matrix, dtype=np.float64)
+    if vm.shape != (4, 4):
+        raise ValueError(f"voxel_matrix must be 4x4, got {vm.shape}")
+    R = vm[:3, :3]  # 3×3
+    t = vm[:3, 3].reshape(3, 1)  # 3×1
+
+    # Apply linear transform and translation: world = R @ pts + t
+    world = (R @ pts) + t
+    coords = world.T  # shape (N, 3)
+
+    # Apply optional scaling around the provided centre
+    if scale_all != 1.0:
+        c = np.array(center, dtype=np.float64).reshape(1, 3)
+        coords = (coords - c) * float(scale_all) + c
+
+    return coords.astype(np.float32)
+
+
+def prepare_output_and_logger(args):
+    """
+    Prepare the output directory and TensorBoard writer.  If the model_path
+    is not specified, a unique path is generated.  A log of the command
+    line arguments is written into the output directory.  If TensorBoard
+    is available, a writer is created and returned; otherwise None is
+    returned.
+    """
+    if not args.model_path:
+        if os.getenv('OAR_JOB_ID'):
+            unique_str = os.getenv('OAR_JOB_ID')
+        else:
+            unique_str = str(uuid.uuid4())
+        args.model_path = os.path.join("./output/", unique_str[0:10])
+
+    # Set up output folder
+    print("Output folder: {}".format(args.model_path))
+    os.makedirs(args.model_path, exist_ok=True)
+    with open(os.path.join(args.model_path, "cfg_args"), 'w') as cfg_log_f:
+        cfg_log_f.write(str(Namespace(**vars(args))))
+
+    # Create Tensorboard writer
+    tb_writer = None
+    if TENSORBOARD_FOUND:
+        tb_writer = SummaryWriter(args.model_path)
+    else:
+        print("Tensorboard not available: not logging progress")
+    return tb_writer
+
+
+def training_report(tb_writer, iteration, Ll1, loss, l1_loss_fn, elapsed, testing_iterations, scene: Scene, render_func, render_args, train_test_exp):
+    """
+    Log training progress to TensorBoard and periodically evaluate on
+    test/train sets.  This function is unchanged from the original
+    implementation except for renaming l1_loss to l1_loss_fn to avoid
+    shadowing the l1_loss function imported at the top of the file.
+    """
+    if tb_writer:
+        tb_writer.add_scalar('train_loss_patches/l1_loss', Ll1.item(), iteration)
+        tb_writer.add_scalar('train_loss_patches/total_loss', loss.item(), iteration)
+        tb_writer.add_scalar('iter_time', elapsed, iteration)
+
+    # Report test and samples of training set
+    if iteration in testing_iterations:
+        torch.cuda.empty_cache()
+        validation_configs = ({'name': 'test', 'cameras': scene.getTestCameras()},
+                              {'name': 'train', 'cameras': [scene.getTrainCameras()[idx % len(scene.getTrainCameras())] for idx in range(5, 30, 5)]})
+
+        for config in validation_configs:
+            if config['cameras'] and len(config['cameras']) > 0:
+                l1_test = 0.0
+                psnr_test = 0.0
+                for idx, viewpoint in enumerate(config['cameras']):
+                    image = torch.clamp(render_func(viewpoint, scene.gaussians, *render_args)["render"], 0.0, 1.0)
+                    gt_image = torch.clamp(viewpoint.original_image.to("cuda"), 0.0, 1.0)
+                    if train_test_exp:
+                        image = image[..., image.shape[-1] // 2:]
+                        gt_image = gt_image[..., gt_image.shape[-1] // 2:]
+                    if tb_writer and (idx < 5):
+                        tb_writer.add_images(config['name'] + "_view_{}/render".format(viewpoint.image_name), image[None], global_step=iteration)
+                        if iteration == testing_iterations[0]:
+                            tb_writer.add_images(config['name'] + "_view_{}/ground_truth".format(viewpoint.image_name), gt_image[None], global_step=iteration)
+                    l1_test += l1_loss_fn(image, gt_image).mean().double()
+                    psnr_test += psnr(image, gt_image).mean().double()
+                psnr_test /= len(config['cameras'])
+                l1_test /= len(config['cameras'])
+                print("\n[ITER {}] Evaluating {}: L1 {} PSNR {}".format(iteration, config['name'], l1_test, psnr_test))
+                if tb_writer:
+                    tb_writer.add_scalar(config['name'] + '/loss_viewpoint - l1_loss', l1_test, iteration)
+                    tb_writer.add_scalar(config['name'] + '/loss_viewpoint - psnr', psnr_test, iteration)
+
+        if tb_writer:
+            tb_writer.add_histogram("scene/opacity_histogram", scene.gaussians.get_opacity, iteration)
+            tb_writer.add_scalar('total_points', scene.gaussians.get_xyz.shape[0], iteration)
+        torch.cuda.empty_cache()
+
+
+def compute_opacity_loss(
+    gaussians: GaussianModel,
+    batch_pts: torch.Tensor,
+    batch_gt: torch.Tensor,
+    sigma: float,
+    chunk_size: int = 2048,
+) -> torch.Tensor:
+    device = batch_pts.device
+    centers = gaussians.get_xyz          # (N, 3)
+    opacities = gaussians.get_opacity    # (N,) or (N,1)
+    num_gauss = centers.shape[0]
+    B = batch_pts.shape[0]
+
+    sigma2 = sigma ** 2
+    pred = torch.zeros((B,), device=device, dtype=torch.float32)
+
+    for start in range(0, num_gauss, chunk_size):
+        end = min(start + chunk_size, num_gauss)
+        c_chunk = centers[start:end]  # (C, 3)
+        o_chunk = opacities[start:end]
+        if o_chunk.ndim == 2 and o_chunk.shape[1] == 1:
+            o_chunk = o_chunk.squeeze(-1)  # (C,)
+
+        diff = batch_pts[:, None, :] - c_chunk[None, :, :]  # (B, C, 3)
+        dist2 = (diff ** 2).sum(dim=2)                      # (B, C)
+        weights = torch.exp(-0.5 * dist2 / sigma2)          # (B, C)
+        contrib = torch.sum(weights * o_chunk[None, :], dim=1)  # (B,)
+        pred = pred + contrib
+
+    return torch.mean(torch.abs(pred - batch_gt))
+
+
+
+
+
+def training(dataset, opt, pipe, testing_iterations, saving_iterations, checkpoint_iterations, checkpoint, debug_from, args):
+    """
+    Main optimisation loop for training the Gaussian model.  This function
+    closely follows the original implementation but adds an additional
+    opacity L1 loss computed against a precomputed dense volume.  The
+    additional arguments needed to configure the opacity loss are passed
+    through the `args` namespace.  If the opacity loss weight is zero or
+    no volume is provided, the extra loss is skipped entirely.
+    """
+
+    if not SPARSE_ADAM_AVAILABLE and opt.optimizer_type == "sparse_adam":
+        sys.exit(
+            "Trying to use sparse adam but it is not installed, please install the correct rasterizer using pip install [3dgs_accel]."
+        )
+
+    # Prepare TensorBoard and output directory
+    tb_writer = prepare_output_and_logger(dataset)
+    gaussians = GaussianModel(dataset.sh_degree, opt.optimizer_type)
+    scene = Scene(dataset, gaussians)
+    gaussians.training_setup(opt)
+    if checkpoint:
+        (model_params, first_iter) = torch.load(checkpoint)
+        gaussians.restore(model_params, opt)
+    else:
+        first_iter = 0
+
+    bg_color = [1, 1, 1] if dataset.white_background else [0, 0, 0]
+    background = torch.tensor(bg_color, dtype=torch.float32, device="cuda")
+
+    iter_start = torch.cuda.Event(enable_timing=True)
+    iter_end = torch.cuda.Event(enable_timing=True)
+
+    use_sparse_adam = opt.optimizer_type == "sparse_adam" and SPARSE_ADAM_AVAILABLE
+    depth_l1_weight = get_expon_lr_func(opt.depth_l1_weight_init, opt.depth_l1_weight_final, max_steps=opt.iterations)
+
+    viewpoint_stack = scene.getTrainCameras().copy()
+    viewpoint_indices = list(range(len(viewpoint_stack)))
+    ema_loss_for_log = 0.0
+    ema_Ll1depth_for_log = 0.0
+
+    # ----------------------------------------------------------------------
+    # Opacity loss precomputation
+    # ----------------------------------------------------------------------
+    opacity_enabled = False
+    opacity_grid_world = None
+    opacity_grid_vals = None
+    opacity_rng = None
+    if args.opacity_loss_weight is not None and args.opacity_loss_weight > 0.0 and args.opacity_loss_volume:
+        # Load the dense volume
+        try:
+            volume = load_volume_xyz(Path(args.opacity_loss_volume))
+        except Exception as e:
+            raise RuntimeError(f"Failed to load opacity volume {args.opacity_loss_volume}: {e}")
+        nx, ny, nz = volume.shape
+        # Flatten ground truth density values
+        grid_vals = volume.ravel().astype(np.float32)
+        # Normalise to [0,1] to make optimisation more stable
+        max_val = float(np.max(grid_vals))
+        if max_val > 1e-8:
+            grid_vals_norm = grid_vals / max_val
+        else:
+            grid_vals_norm = grid_vals
+        # Generate voxel index grids
+        grid_x, grid_y, grid_z = np.meshgrid(
+            np.arange(nx, dtype=np.int32),
+            np.arange(ny, dtype=np.int32),
+            np.arange(nz, dtype=np.int32),
+            indexing="ij",
+        )
+        grid_x = grid_x.ravel()
+        grid_y = grid_y.ravel()
+        grid_z = grid_z.ravel()
+        # Map voxel centres to world coordinates using either metadata or legacy mapping
+        if args.opacity_loss_meta:
+            # Load metadata from JSON
+            with open(args.opacity_loss_meta, 'r', encoding='utf-8') as f:
+                meta = json.load(f)
+            if 'voxel_scale' not in meta or 'voxel_matrix' not in meta:
+                raise KeyError("Metadata file must contain 'voxel_scale' and 'voxel_matrix' keys.")
+            voxel_scale = meta['voxel_scale']
+            voxel_matrix = meta['voxel_matrix']
+            # Validate shapes
+            if len(voxel_scale) != 3:
+                raise ValueError("'voxel_scale' must have length 3.")
+            if len(voxel_matrix) != 4 or any(len(row) != 4 for row in voxel_matrix):
+                raise ValueError("'voxel_matrix' must be a 4x4 list of lists.")
+            coords = voxel_to_world_using_meta(
+                grid_x,
+                grid_y,
+                grid_z,
+                shape_xyz=(nx, ny, nz),
+                voxel_scale=voxel_scale,
+                voxel_matrix=voxel_matrix,
+                center=tuple(args.opacity_loss_center),
+                scale_all=args.opacity_loss_scale_all,
+            )
+        else:
+            coords = voxel_to_world_swap_yz_scaled(
+                grid_x,
+                grid_y,
+                grid_z,
+                shape_xyz=(nx, ny, nz),
+                center=tuple(args.opacity_loss_center),
+                hx=args.opacity_loss_hx,
+                hy=args.opacity_loss_hy,
+                hz=args.opacity_loss_hz,
+                scale_all=args.opacity_loss_scale_all,
+            )
+        opacity_grid_world = coords.astype(np.float32)
+        opacity_grid_vals = grid_vals_norm.astype(np.float32)
+        opacity_rng = np.random.default_rng(args.opacity_loss_seed)
+        opacity_enabled = True
+        print(f"[opacity] Loaded volume {args.opacity_loss_volume} with shape {volume.shape} for opacity loss.")
+    # End of opacity precomputation
+
+    progress_bar = tqdm(range(first_iter, opt.iterations), desc="Training progress")
+    first_iter += 1
+    for iteration in range(first_iter, opt.iterations + 1):
+        if network_gui.conn is None:
+            network_gui.try_connect()
+        while network_gui.conn is not None:
+            try:
+                net_image_bytes = None
+                custom_cam, do_training, pipe.convert_SHs_python, pipe.compute_cov3D_python, keep_alive, scaling_modifier = network_gui.receive()
+                if custom_cam is not None:
+                    net_image = render(custom_cam, gaussians, pipe, background, scaling_modifier=scaling_modifier, use_trained_exp=dataset.train_test_exp, separate_sh=SPARSE_ADAM_AVAILABLE)["render"]
+                    net_image_bytes = memoryview((torch.clamp(net_image, min=0, max=1.0) * 255).byte().permute(1, 2, 0).contiguous().cpu().numpy())
+                network_gui.send(net_image_bytes, dataset.source_path)
+                if do_training and ((iteration < int(opt.iterations)) or not keep_alive):
+                    break
+            except Exception:
+                network_gui.conn = None
+
+        iter_start.record()
+
+        gaussians.update_learning_rate(iteration)
+
+        # Every 1000 iterations we increase the levels of SH up to a maximum degree
+        if iteration % 1000 == 0:
+            gaussians.oneupSHdegree()
+
+        # Pick a random Camera
+        if not viewpoint_stack:
+            viewpoint_stack = scene.getTrainCameras().copy()
+            viewpoint_indices = list(range(len(viewpoint_stack)))
+        rand_idx = randint(0, len(viewpoint_indices) - 1)
+        viewpoint_cam = viewpoint_stack.pop(rand_idx)
+        _ = viewpoint_indices.pop(rand_idx)
+
+        # Render
+        if (iteration - 1) == debug_from:
+            pipe.debug = True
+
+        bg = torch.rand((3), device="cuda") if opt.random_background else background
+
+        render_pkg = render(viewpoint_cam, gaussians, pipe, bg, use_trained_exp=dataset.train_test_exp, separate_sh=SPARSE_ADAM_AVAILABLE)
+        image = render_pkg["render"]
+        viewspace_point_tensor = render_pkg["viewspace_points"]
+        visibility_filter = render_pkg["visibility_filter"]
+        radii = render_pkg["radii"]
+
+        if viewpoint_cam.alpha_mask is not None:
+            alpha_mask = viewpoint_cam.alpha_mask.cuda()
+            image *= alpha_mask
+
+        # Image reconstruction loss
+        gt_image = viewpoint_cam.original_image.cuda()
+        Ll1 = l1_loss(image, gt_image)
+        if FUSED_SSIM_AVAILABLE:
+            ssim_value = fused_ssim(image.unsqueeze(0), gt_image.unsqueeze(0))
+        else:
+            ssim_value = ssim(image, gt_image)
+
+        loss = (1.0 - opt.lambda_dssim) * Ll1 + opt.lambda_dssim * (1.0 - ssim_value)
+
+        # Anisotropic regularisation
+        if args.aniso_loss_weight > 0:
+            scales = gaussians.get_scaling  # (N,3) tensor of positive scales
+            s_max, _ = torch.max(scales, dim=1)
+            s_min, _ = torch.min(scales, dim=1)
+            ratio = s_max / (s_min + 1e-6)
+            aniso_penalty = torch.relu(ratio - args.aniso_ratio_thresh)
+            anisotropic_loss = args.aniso_loss_weight * aniso_penalty.mean()
+            loss = loss + anisotropic_loss
+
+        # Depth regularisation
+        Ll1depth_pure = 0.0
+        if depth_l1_weight(iteration) > 0 and viewpoint_cam.depth_reliable:
+            invDepth = render_pkg["depth"]
+            mono_invdepth = viewpoint_cam.invdepthmap.cuda()
+            depth_mask = viewpoint_cam.depth_mask.cuda()
+            Ll1depth_pure = torch.abs((invDepth - mono_invdepth) * depth_mask).mean()
+            Ll1depth = depth_l1_weight(iteration) * Ll1depth_pure
+            loss += Ll1depth
+            Ll1depth = Ll1depth.item()
+        else:
+            Ll1depth = 0.0
+
+        # ------------------------------------------------------------------
+        # Opacity loss computation
+        # ------------------------------------------------------------------
+        if opacity_enabled:
+            # Sample a random mini‑batch of points from the precomputed volume
+            M = opacity_grid_world.shape[0]
+            batch_size = min(args.opacity_loss_batch_size, M)
+            sample_indices = opacity_rng.integers(0, M, size=batch_size)
+            batch_pts_np = opacity_grid_world[sample_indices]
+            batch_gt_np = opacity_grid_vals[sample_indices]
+            # Convert to tensors on the same device as gaussians
+            device = gaussians.get_xyz.device
+            batch_pts = torch.from_numpy(batch_pts_np).to(device)
+            batch_gt = torch.from_numpy(batch_gt_np).to(device)
+            # Compute opacity loss
+            l_opacity = compute_opacity_loss(
+                gaussians=gaussians,
+                batch_pts=batch_pts,
+                batch_gt=batch_gt,
+                sigma=args.opacity_loss_sigma,
+                chunk_size=args.opacity_loss_chunk_size,
+            )
+            loss = loss + args.opacity_loss_weight * l_opacity
+        # ------------------------------------------------------------------
+
+        # Backpropagate through combined losses
+        loss.backward()
+
+        iter_end.record()
+
+        with torch.no_grad():
+            # Progress bar update
+            ema_loss_for_log = 0.4 * loss.item() + 0.6 * ema_loss_for_log
+            ema_Ll1depth_for_log = 0.4 * Ll1depth + 0.6 * ema_Ll1depth_for_log
+            if iteration % 10 == 0:
+                progress_bar.set_postfix({"Loss": f"{ema_loss_for_log:.{7}f}", "Depth Loss": f"{ema_Ll1depth_for_log:.{7}f}"})
+                progress_bar.update(10)
+            if iteration == opt.iterations:
+                progress_bar.close()
+
+            # Log and save checkpoints
+            training_report(
+                tb_writer,
+                iteration,
+                Ll1,
+                loss,
+                l1_loss,
+                iter_start.elapsed_time(iter_end),
+                testing_iterations,
+                scene,
+                render,
+                (pipe, background, 1.0, SPARSE_ADAM_AVAILABLE, None, dataset.train_test_exp),
+                dataset.train_test_exp,
+            )
+            if iteration in saving_iterations:
+                print(f"\n[ITER {iteration}] Saving Gaussians")
+                scene.save(iteration)
+
+            # Densification
+            if iteration < opt.densify_until_iter:
+                # Keep track of max radii in image-space for pruning
+                gaussians.max_radii2D[visibility_filter] = torch.max(
+                    gaussians.max_radii2D[visibility_filter], radii[visibility_filter]
+                )
+                gaussians.add_densification_stats(viewspace_point_tensor, visibility_filter)
+                if iteration > opt.densify_from_iter and iteration % opt.densification_interval == 0:
+                    size_threshold = 20 if iteration > opt.opacity_reset_interval else None
+                    gaussians.densify_and_prune(
+                        opt.densify_grad_threshold,
+                        0.005,
+                        scene.cameras_extent,
+                        size_threshold,
+                        radii,
+                    )
+                if iteration % opt.opacity_reset_interval == 0 or (
+                    dataset.white_background and iteration == opt.densify_from_iter
+                ):
+                    gaussians.reset_opacity()
+
+            # Optimizer step
+            if iteration < opt.iterations:
+                gaussians.exposure_optimizer.step()
+                gaussians.exposure_optimizer.zero_grad(set_to_none=True)
+                if use_sparse_adam:
+                    visible = radii > 0
+                    gaussians.optimizer.step(visible, radii.shape[0])
+                    gaussians.optimizer.zero_grad(set_to_none=True)
+                else:
+                    gaussians.optimizer.step()
+                    gaussians.optimizer.zero_grad(set_to_none=True)
+
+            if iteration in checkpoint_iterations:
+                print(f"\n[ITER {iteration}] Saving Checkpoint")
+                torch.save((gaussians.capture(), iteration), scene.model_path + f"/chkpnt{iteration}.pth")
+
+
+def main():
+    """
+    Parse command line arguments and launch the training loop.  Additional
+    parameters controlling the opacity loss are introduced here.  If no
+    opacity volume is provided or the weight is zero, the training reduces
+    to the original behaviour.
+    """
+    parser = ArgumentParser(description="Training script with optional opacity loss")
+    # Standard parameter groups
+    lp = ModelParams(parser)
+    op = OptimizationParams(parser)
+    pp = PipelineParams(parser)
+    # Existing training arguments
+    parser.add_argument('--ip', type=str, default="127.0.0.1")
+    parser.add_argument('--port', type=int, default=6009)
+    parser.add_argument('--debug_from', type=int, default=-1)
+    parser.add_argument('--detect_anomaly', action='store_true', default=False)
+    parser.add_argument("--test_iterations", nargs="+", type=int, default=[100, 200, 500, 1000, 7000, 30000])
+    parser.add_argument("--save_iterations", nargs="+", type=int, default=[100, 200, 500, 1000, 7000, 30000])
+    parser.add_argument("--quiet", action="store_true")
+    parser.add_argument('--disable_viewer', action='store_true', default=False)
+    parser.add_argument("--checkpoint_iterations", nargs="+", type=int, default=[])
+    parser.add_argument("--start_checkpoint", type=str, default=None)
+    parser.add_argument('--aniso_loss_weight', type=float, default=0.0)
+    parser.add_argument('--aniso_ratio_thresh', type=float, default=3.0)
+
+    # ----------------------------------------------------------------------
+    # Additional arguments for opacity regularisation
+    # ----------------------------------------------------------------------
+    parser.add_argument('--opacity_loss_volume', type=str, default=None,
+                        help='Path to a .pt file containing the dense volume whose opacity will serve as ground truth for regularisation.')
+    parser.add_argument('--opacity_loss_meta', type=str, default=None,
+                        help='Optional path to a JSON metadata file containing voxel_scale and voxel_matrix used to map the volume to world coordinates.')
+    parser.add_argument('--opacity_loss_weight', type=float, default=0.0,
+                        help='Scalar weight applied to the opacity L1 loss.  Set to zero to disable opacity regularisation.')
+    parser.add_argument('--opacity_loss_sigma', type=float, default=0.05,
+                        help='Standard deviation of the isotropic Gaussian kernels used when evaluating the opacity loss (in world units).')
+    parser.add_argument('--opacity_loss_batch_size', type=int, default=256,
+                        help='Number of sample points drawn from the volume on each iteration to compute the opacity loss.  Lower values reduce memory usage.')
+    parser.add_argument('--opacity_loss_seed', type=int, default=123,
+                        help='Seed for the random number generator used when sampling points for the opacity loss.')
+    parser.add_argument('--opacity_loss_center', type=float, nargs=3, default=(0.0, 0.0, 0.0),
+                        help='World‑space centre when mapping the volume without metadata.')
+    parser.add_argument('--opacity_loss_hx', type=float, default=0.25,
+                        help='Half extent along world X when mapping the volume without metadata.')
+    parser.add_argument('--opacity_loss_hy', type=float, default=0.5,
+                        help='Half extent along world Y when mapping the volume without metadata.')
+    parser.add_argument('--opacity_loss_hz', type=float, default=0.25,
+                        help='Half extent along world Z when mapping the volume without metadata.')
+    parser.add_argument('--opacity_loss_scale_all', type=float, default=1.0,
+                        help='Uniform scaling factor applied to the mapped volume.')
+    parser.add_argument('--opacity_loss_chunk_size', type=int, default=256,
+                        help='Number of gaussians processed at once when evaluating the opacity loss.  Smaller values reduce memory usage.')
+
+    args = parser.parse_args(sys.argv[1:])
+
+    # Ensure that the final iteration is included in the list of save iterations
+    args.save_iterations.append(args.iterations)
+
+    print("Optimizing " + args.model_path)
+
+    # Initialize system state (RNG)
+    safe_state(args.quiet)
+
+    # Start GUI server, configure and run training
+    if not args.disable_viewer:
+        network_gui.init(args.ip, args.port)
+    torch.autograd.set_detect_anomaly(args.detect_anomaly)
+    training(
+        lp.extract(args),
+        op.extract(args),
+        pp.extract(args),
+        args.test_iterations,
+        args.save_iterations,
+        args.checkpoint_iterations,
+        args.start_checkpoint,
+        args.debug_from,
+        args,
+    )
+
+    # All done
+    print("\nTraining complete.")
+
+
+if __name__ == "__main__":
+    main()
