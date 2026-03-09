@@ -1141,7 +1141,7 @@ def main():
     parser.add_argument("--start_checkpoint", type=str, default=None)
     parser.add_argument('--aniso_loss_weight', type=float, default=0.0)
     parser.add_argument('--aniso_ratio_thresh', type=float, default=3.0)
-
+    
     # ----------------------------------------------------------------------
     # Additional arguments for opacity regularisation
     # ----------------------------------------------------------------------

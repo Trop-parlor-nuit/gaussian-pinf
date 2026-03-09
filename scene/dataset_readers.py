@@ -271,7 +271,8 @@ def readCamerasFromTransforms(path, transformsfile, depths_folder, white_backgro
     return cam_infos
 USE_MULT = False
 USE_GT = True
-def readNerfSyntheticInfo(path, white_background, depths, eval, extension=".png"):
+USE_ID = False
+def readNerfSyntheticInfo(path, white_background, depths, eval,id=0, extension=".png"):
 
     depths_folder=os.path.join(path, depths) if depths != "" else ""
 
@@ -293,6 +294,9 @@ def readNerfSyntheticInfo(path, white_background, depths, eval, extension=".png"
     nerf_normalization = getNerfppNorm(train_cam_infos)
     if USE_GT :
         ply_path = os.path.join(path, "points3d_gt.ply")
+    elif USE_ID : 
+        ply_path = os.path.join(path, f"points3d_{id}.ply")
+        print("ply:",ply_path)
     else :
         ply_path = os.path.join(path, "points3d.ply")
     if not os.path.exists(ply_path):
