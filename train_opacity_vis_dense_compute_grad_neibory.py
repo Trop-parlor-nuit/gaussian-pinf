@@ -25,7 +25,7 @@ from tqdm import tqdm
 import uuid
 from scipy.spatial import cKDTree
 import taichi as ti
-
+from typing import Tuple, Dict, Any
 from utils.loss_utils import l1_loss, ssim
 from gaussian_renderer import render, network_gui
 from scene import Scene, GaussianModel
@@ -463,6 +463,8 @@ import torch
 import taichi as ti
 from scipy.spatial import cKDTree
 
+_KD_TREE_CACHE: Dict[str, Any] = {}
+
 # Define the modified kernel to include time and neighbor count logging
 @ti.kernel
 def _forward_kernel_neighbors(
@@ -476,7 +478,7 @@ def _forward_kernel_neighbors(
 ):
     for i in range(batch_pts.shape[0]):
         num_neighbors = neighbor_counts[i]
-        # if i == 0 or i % 10 == 0:  # Output every 10th batch point for debugging
+        # if i == 0 or i % 10 == 0:  # 为了性能，建议在实际训练中关闭这里的 print
         #     print(f"Query Point {i}, Number of Neighbors: {num_neighbors}")
 
         for k in range(num_neighbors):
@@ -505,8 +507,6 @@ def _backward_kernel_neighbors(
 ):
     for i in range(batch_pts.shape[0]):
         num_neighbors = neighbor_counts[i]
-        # if i == 0 or i % 10 == 0:  # Output every 10th batch point for debugging
-        #     print(f"Query Point {i}, Number of Neighbors: {num_neighbors}")
 
         for k in range(num_neighbors):
             j = neighbors[i, k]
@@ -532,9 +532,11 @@ def compute_opacity_loss_and_gradients_taichi(
     weight: float = 1.0,
     scale: float = 1.0,
     search_radius_factor: float = 10.0,
+    update_freq: int = 100,  # 新增：控制 KD-Tree 更新频率的参数
 ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Compute opacity loss and gradients using a neighbour search."""
+    """Compute opacity loss and gradients using a neighbour search with caching."""
     start_time = time.time()
+    global _KD_TREE_CACHE
 
     device = batch_pts.device
     centers_torch = gaussians.get_xyz.detach()
@@ -545,52 +547,71 @@ def compute_opacity_loss_and_gradients_taichi(
     num_gauss = centers_torch.shape[0]
     B = batch_pts.shape[0]
     sigma2 = float(sigma) ** 2
+    MAX_K = 128
 
-    # Convert to numpy for neighbor search and Taichi
-    centers_np = centers_torch.cpu().numpy().astype('float32')
-    opacities_np = opacities_torch.cpu().numpy().astype('float32')
-    batch_pts_np = batch_pts.detach().cpu().numpy().astype('float32')
+    # ---------------- 缓存逻辑开始 ----------------
+    cache_key = "default_grid"
+    if cache_key not in _KD_TREE_CACHE:
+        _KD_TREE_CACHE[cache_key] = {
+            'step': 0, 
+            'neighbors': None, 
+            'counts': None, 
+            'num_gauss': 0
+        }
 
-    # Build KD-tree and query neighbors
-    radius = search_radius_factor * float(sigma)
-    print(f"Building KD-tree at {time.time() - start_time:.4f}s")
+    cache_data = _KD_TREE_CACHE[cache_key]
     
-    # 【核心修改点】硬性限制最大邻居数，防止内存爆炸
-    MAX_K = 128  # 你可以根据精度和显存需求调整这个值，通常 64 或 128 足够了
-    
-    try:
-        if num_gauss > 0:
-            tree = cKDTree(centers_np)
-            print(f"KD-tree built. Querying neighbors at {time.time() - start_time:.4f}s")
-            
-            # 使用 query 直接返回 NumPy 数组，避免极度缓慢的 Python List 循环
-            # workers=-1 开启多核并行加速
-            distances, indices = tree.query(
-                batch_pts_np, 
-                k=MAX_K, 
-                distance_upper_bound=radius, 
-                workers=-1
-            )
-            
-            # cKDTree.query 对于找不到足够邻居的位置，会填充索引为 'num_gauss'
-            # 我们需要把这些无效索引替换为 -1，以便 Taichi kernel 识别并跳过
-            neighbors_np = indices.astype(np.int32)
-            neighbors_np[neighbors_np == num_gauss] = -1
-            
-            # 计算每个 batch point 实际的有效邻居数量
-            neighbor_counts_np = np.sum(neighbors_np != -1, axis=1).astype(np.int32)
-            max_neighbors = MAX_K
-        else:
+    # 触发更新的条件：第一次运行 OR 到达更新频率 OR 高斯点数量发生了变化（密化或剪枝）
+    needs_update = (
+        cache_data['neighbors'] is None or
+        cache_data['step'] % update_freq == 0 or
+        cache_data['num_gauss'] != num_gauss
+    )
+
+    if needs_update:
+        centers_np = centers_torch.cpu().numpy().astype('float32')
+        batch_pts_np = batch_pts.detach().cpu().numpy().astype('float32')
+        radius = search_radius_factor * float(sigma)
+        
+        print(f"[Step {cache_data['step']}] Rebuilding KD-tree (num_gauss changed or interval reached)...")
+        try:
+            if num_gauss > 0:
+                tree = cKDTree(centers_np)
+                distances, indices = tree.query(
+                    batch_pts_np, 
+                    k=MAX_K, 
+                    distance_upper_bound=radius, 
+                    workers=-1
+                )
+                neighbors_np = indices.astype(np.int32)
+                neighbors_np[neighbors_np == num_gauss] = -1
+                neighbor_counts_np = np.sum(neighbors_np != -1, axis=1).astype(np.int32)
+            else:
+                neighbors_np = np.full((B, 1), -1, dtype=np.int32)
+                neighbor_counts_np = np.zeros((B,), dtype=np.int32)
+        except Exception as e:
+            print(f"Warning: KD-Tree failed with error: {e}")
             neighbors_np = np.full((B, 1), -1, dtype=np.int32)
             neighbor_counts_np = np.zeros((B,), dtype=np.int32)
-            max_neighbors = 1
-    except Exception as e:
-        print(f"Warning: KD-Tree failed with error: {e}")
-        neighbors_np = np.full((B, 1), -1, dtype=np.int32)
-        neighbor_counts_np = np.zeros((B,), dtype=np.int32)
-        max_neighbors = 1
 
-    print(f"Neighbors querying done at {time.time() - start_time:.4f}s")
+        # 更新缓存
+        cache_data['neighbors'] = neighbors_np
+        cache_data['counts'] = neighbor_counts_np
+        cache_data['num_gauss'] = num_gauss
+    else:
+        # 直接使用缓存数据，耗时 0 秒
+        neighbors_np = cache_data['neighbors']
+        neighbor_counts_np = cache_data['counts']
+
+    # 步数自增
+    cache_data['step'] += 1
+    max_neighbors = neighbors_np.shape[1]
+    # ---------------- 缓存逻辑结束 ----------------
+
+    # 仅提取当次所需的数据，避免不必要的 CPU->numpy 转换
+    opacities_np = opacities_torch.cpu().numpy().astype('float32')
+    centers_np = centers_torch.cpu().numpy().astype('float32')
+    batch_pts_np = batch_pts.detach().cpu().numpy().astype('float32')
 
     # Allocate Taichi ndarrays
     ti_centers = ti.ndarray(dtype=ti.f32, shape=(num_gauss, 3))
@@ -613,8 +634,6 @@ def compute_opacity_loss_and_gradients_taichi(
     ti_grad_xyz.fill(0.0)
     ti_grad_opacity.fill(0.0)
     
-    print("222 - Taichi Memory allocation and transfers successful.")
-    
     # Forward pass
     _forward_kernel_neighbors(
         ti_batch_pts,
@@ -626,23 +645,16 @@ def compute_opacity_loss_and_gradients_taichi(
         sigma2,
     )
 
-    # Bring predictions back to PyTorch
     pred = torch.from_numpy(ti_pred.to_numpy()).to(device=device)
 
-    # Compute L1 loss and sign for gradient
-    print(f"Time after forward pass: {time.time() - start_time:.4f}s")
     scaled_gt = batch_gt * scale
     diff_pred = pred - scaled_gt
     loss_val = torch.mean(torch.abs(diff_pred)) * weight
     sign_torch = torch.sign(diff_pred) / float(B)
-
-    # Gradient with respect to scale
     grad_scale = -weight * torch.sum(sign_torch * batch_gt)
 
-    # Send sign to Taichi
     ti_sign.from_numpy(sign_torch.detach().cpu().numpy().astype('float32'))
 
-    # Backward pass
     _backward_kernel_neighbors(
         ti_batch_pts,
         ti_centers,
@@ -656,19 +668,14 @@ def compute_opacity_loss_and_gradients_taichi(
         float(weight),
     )
 
-    # Retrieve gradients
     grad_xyz_torch = torch.from_numpy(ti_grad_xyz.to_numpy()).to(device=device)
     grad_opacity_torch = torch.from_numpy(ti_grad_opacity.to_numpy()).to(device=device)
 
-    # Account for derivative of the activation function
     act_opacity = gaussians.get_opacity.detach()
     if act_opacity.ndim == 2 and act_opacity.shape[1] == 1:
         act_opacity = act_opacity.squeeze(-1)
     act_opacity = act_opacity.to(device=device)
     grad_opacity_param = grad_opacity_torch * (act_opacity * (1.0 - act_opacity))
-
-    end_time = time.time()
-    print(f"Total time for opacity loss calculation: {end_time - start_time:.4f}s")
 
     return loss_val, grad_xyz_torch, grad_opacity_param, grad_scale
 

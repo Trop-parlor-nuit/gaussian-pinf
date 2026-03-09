@@ -5,7 +5,7 @@ import matplotlib.pyplot as plt
 # ----------------------
 # 读取你的烟雾 Tensor
 # ----------------------
-path = "./output/fb5945ba-e/opacity_pred_100.pt"#"./sample_save/grid_tensor_0.pt"#"grid_tensor_uncond.pt"
+path = "./output/a41d42e5-9/opacity_pred_100.pt"#"./sample_save/grid_tensor_0.pt"#"grid_tensor_uncond.pt"
 vol = torch.load(path)              # (160, 320, 160, 1)
 #vol = vol.squeeze(-1)               # (160, 320, 160)
 
