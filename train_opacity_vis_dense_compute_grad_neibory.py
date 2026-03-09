@@ -292,170 +292,170 @@ def training_report(tb_writer, iteration, Ll1, loss, l1_loss_fn, elapsed, testin
         torch.cuda.empty_cache()
 
 
-@ti.kernel
-def _forward_kernel(
-    batch_pts: ti.types.ndarray(dtype=ti.f32, ndim=2),
-    centers: ti.types.ndarray(dtype=ti.f32, ndim=2),
-    opacities: ti.types.ndarray(dtype=ti.f32, ndim=1),
-    pred: ti.types.ndarray(dtype=ti.f32, ndim=1),
-    sigma2: ti.f32,
-):
-    """Accumulate predicted opacity for each query point.
+# @ti.kernel
+# def _forward_kernel(
+#     batch_pts: ti.types.ndarray(dtype=ti.f32, ndim=2),
+#     centers: ti.types.ndarray(dtype=ti.f32, ndim=2),
+#     opacities: ti.types.ndarray(dtype=ti.f32, ndim=1),
+#     pred: ti.types.ndarray(dtype=ti.f32, ndim=1),
+#     sigma2: ti.f32,
+# ):
+#     """Accumulate predicted opacity for each query point.
 
-    This kernel corresponds to the forward loop in the original
-    implementation.  For every query point ``i`` and gaussian ``j`` it
-    computes the squared distance, evaluates the Gaussian weight and
-    performs an atomic addition to the prediction array.  Atomic
-    operations are necessary because many parallel threads may try to
-    update ``pred[i]`` concurrently.
+#     This kernel corresponds to the forward loop in the original
+#     implementation.  For every query point ``i`` and gaussian ``j`` it
+#     computes the squared distance, evaluates the Gaussian weight and
+#     performs an atomic addition to the prediction array.  Atomic
+#     operations are necessary because many parallel threads may try to
+#     update ``pred[i]`` concurrently.
 
-    Parameters
-    ----------
-    batch_pts : (B, 3) ndarray of float32
-        Query points where opacity is accumulated.
-    centers : (N, 3) ndarray of float32
-        Centre positions of the gaussians.
-    opacities : (N,) ndarray of float32
-        Activated opacities for each gaussian.
-    pred : (B,) ndarray of float32
-        Output vector in which the accumulated prediction is stored.
-    sigma2 : float32
-        Variance (sigma^2) of the gaussian kernel.
-    """
-    for i in range(batch_pts.shape[0]):
-        for j in range(centers.shape[0]):
-            # Compute squared distance between query point i and gaussian j
-            dx = batch_pts[i, 0] - centers[j, 0]
-            dy = batch_pts[i, 1] - centers[j, 1]
-            dz = batch_pts[i, 2] - centers[j, 2]
-            dist2 = dx * dx + dy * dy + dz * dz
-            # Evaluate the gaussian weight
-            w = ti.exp(-0.5 * dist2 / sigma2)
-            # Atomic add ensures correctness under parallel execution
-            ti.atomic_add(pred[i], w * opacities[j])
-
-
-@ti.kernel
-def _backward_kernel(
-    batch_pts: ti.types.ndarray(dtype=ti.f32, ndim=2),
-    centers: ti.types.ndarray(dtype=ti.f32, ndim=2),
-    opacities: ti.types.ndarray(dtype=ti.f32, ndim=1),
-    sign: ti.types.ndarray(dtype=ti.f32, ndim=1),
-    grad_xyz: ti.types.ndarray(dtype=ti.f32, ndim=2),
-    grad_opacity: ti.types.ndarray(dtype=ti.f32, ndim=1),
-    sigma2: ti.f32,
-    weight: ti.f32,
-):
-    """Accumulate gradients with respect to centres and opacities.
-
-    This kernel implements the backward pass and corresponds to the
-    second loop in the original implementation.  For every pair of
-    query point ``i`` and gaussian ``j`` it computes the weight, and
-    accumulates contributions to ``grad_opacity[j]`` and
-    ``grad_xyz[j]``.  The gradient formula matches the manual
-    derivation used in the PyTorch implementation.
-
-    Parameters
-    ----------
-    batch_pts : (B, 3) ndarray of float32
-        Query points.
-    centers : (N, 3) ndarray of float32
-        Gaussian centres.
-    opacities : (N,) ndarray of float32
-        Gaussian opacities.
-    sign : (B,) ndarray of float32
-        Sign of the residual (pred - ground truth) divided by batch
-        size.
-    grad_xyz : (N, 3) ndarray of float32
-        Accumulator for gradients with respect to centre positions.
-    grad_opacity : (N,) ndarray of float32
-        Accumulator for gradients with respect to opacities.
-    sigma2 : float32
-        Variance (sigma^2) of the gaussian kernel.
-    weight : float32
-        Scaling factor applied to the gradients (equivalent to the
-        weight argument in the loss function).
-    """
-    for i in range(batch_pts.shape[0]):
-        for j in range(centers.shape[0]):
-            # Difference between query point i and gaussian j
-            dx = batch_pts[i, 0] - centers[j, 0]
-            dy = batch_pts[i, 1] - centers[j, 1]
-            dz = batch_pts[i, 2] - centers[j, 2]
-            dist2 = dx * dx + dy * dy + dz * dz
-            # Gaussian weight
-            w = ti.exp(-0.5 * dist2 / sigma2)
-            s = sign[i]
-            # Gradient w.r.t opacity accumulates sign * weight * gaussian weight
-            ti.atomic_add(grad_opacity[j], s * w * weight)
-            # Gradient w.r.t centre position accumulates
-            # (dx, dy, dz) * weight * opacity[j] * gaussian weight * sign / sigma2
-            scale = (w * opacities[j] * s * weight) / sigma2
-            ti.atomic_add(grad_xyz[j, 0], dx * scale)
-            ti.atomic_add(grad_xyz[j, 1], dy * scale)
-            ti.atomic_add(grad_xyz[j, 2], dz * scale)
+#     Parameters
+#     ----------
+#     batch_pts : (B, 3) ndarray of float32
+#         Query points where opacity is accumulated.
+#     centers : (N, 3) ndarray of float32
+#         Centre positions of the gaussians.
+#     opacities : (N,) ndarray of float32
+#         Activated opacities for each gaussian.
+#     pred : (B,) ndarray of float32
+#         Output vector in which the accumulated prediction is stored.
+#     sigma2 : float32
+#         Variance (sigma^2) of the gaussian kernel.
+#     """
+#     for i in range(batch_pts.shape[0]):
+#         for j in range(centers.shape[0]):
+#             # Compute squared distance between query point i and gaussian j
+#             dx = batch_pts[i, 0] - centers[j, 0]
+#             dy = batch_pts[i, 1] - centers[j, 1]
+#             dz = batch_pts[i, 2] - centers[j, 2]
+#             dist2 = dx * dx + dy * dy + dz * dz
+#             # Evaluate the gaussian weight
+#             w = ti.exp(-0.5 * dist2 / sigma2)
+#             # Atomic add ensures correctness under parallel execution
+#             ti.atomic_add(pred[i], w * opacities[j])
 
 
-@ti.kernel
-def _forward_kernel_neighbors(
-    batch_pts: ti.types.ndarray(dtype=ti.f32, ndim=2),
-    centers: ti.types.ndarray(dtype=ti.f32, ndim=2),
-    opacities: ti.types.ndarray(dtype=ti.f32, ndim=1),
-    neighbors: ti.types.ndarray(dtype=ti.i32, ndim=2),
-    neighbor_counts: ti.types.ndarray(dtype=ti.i32, ndim=1),
-    pred: ti.types.ndarray(dtype=ti.f32, ndim=1),
-    sigma2: ti.f32,
-):
-    for i in range(batch_pts.shape[0]):
-        print(i)
-        num_neighbors = neighbor_counts[i]
-        if i == 0 or i % 10 == 0:  # Output every 10th batch point for debugging
-            print(f"Query Point {i}, Number of Neighbors: {num_neighbors}")
+# @ti.kernel
+# def _backward_kernel(
+#     batch_pts: ti.types.ndarray(dtype=ti.f32, ndim=2),
+#     centers: ti.types.ndarray(dtype=ti.f32, ndim=2),
+#     opacities: ti.types.ndarray(dtype=ti.f32, ndim=1),
+#     sign: ti.types.ndarray(dtype=ti.f32, ndim=1),
+#     grad_xyz: ti.types.ndarray(dtype=ti.f32, ndim=2),
+#     grad_opacity: ti.types.ndarray(dtype=ti.f32, ndim=1),
+#     sigma2: ti.f32,
+#     weight: ti.f32,
+# ):
+#     """Accumulate gradients with respect to centres and opacities.
 
-        for k in range(num_neighbors):
-            j = neighbors[i, k]
-            if j < 0:
-                continue
-            dx = batch_pts[i, 0] - centers[j, 0]
-            dy = batch_pts[i, 1] - centers[j, 1]
-            dz = batch_pts[i, 2] - centers[j, 2]
-            dist2 = dx * dx + dy * dy + dz * dz
-            w = ti.exp(-0.5 * dist2 / sigma2)
-            ti.atomic_add(pred[i], w * opacities[j])
+#     This kernel implements the backward pass and corresponds to the
+#     second loop in the original implementation.  For every pair of
+#     query point ``i`` and gaussian ``j`` it computes the weight, and
+#     accumulates contributions to ``grad_opacity[j]`` and
+#     ``grad_xyz[j]``.  The gradient formula matches the manual
+#     derivation used in the PyTorch implementation.
 
-@ti.kernel
-def _backward_kernel_neighbors(
-    batch_pts: ti.types.ndarray(dtype=ti.f32, ndim=2),
-    centers: ti.types.ndarray(dtype=ti.f32, ndim=2),
-    opacities: ti.types.ndarray(dtype=ti.f32, ndim=1),
-    neighbors: ti.types.ndarray(dtype=ti.i32, ndim=2),
-    neighbor_counts: ti.types.ndarray(dtype=ti.i32, ndim=1),
-    sign: ti.types.ndarray(dtype=ti.f32, ndim=1),
-    grad_xyz: ti.types.ndarray(dtype=ti.f32, ndim=2),
-    grad_opacity: ti.types.ndarray(dtype=ti.f32, ndim=1),
-    sigma2: ti.f32,
-    weight: ti.f32,
-):
-    for i in range(batch_pts.shape[0]):
-        num_neighbors = neighbor_counts[i]
-        if i == 0 or i % 10 == 0:  # Output every 10th batch point for debugging
-            print(f"Query Point {i}, Number of Neighbors: {num_neighbors}")
+#     Parameters
+#     ----------
+#     batch_pts : (B, 3) ndarray of float32
+#         Query points.
+#     centers : (N, 3) ndarray of float32
+#         Gaussian centres.
+#     opacities : (N,) ndarray of float32
+#         Gaussian opacities.
+#     sign : (B,) ndarray of float32
+#         Sign of the residual (pred - ground truth) divided by batch
+#         size.
+#     grad_xyz : (N, 3) ndarray of float32
+#         Accumulator for gradients with respect to centre positions.
+#     grad_opacity : (N,) ndarray of float32
+#         Accumulator for gradients with respect to opacities.
+#     sigma2 : float32
+#         Variance (sigma^2) of the gaussian kernel.
+#     weight : float32
+#         Scaling factor applied to the gradients (equivalent to the
+#         weight argument in the loss function).
+#     """
+#     for i in range(batch_pts.shape[0]):
+#         for j in range(centers.shape[0]):
+#             # Difference between query point i and gaussian j
+#             dx = batch_pts[i, 0] - centers[j, 0]
+#             dy = batch_pts[i, 1] - centers[j, 1]
+#             dz = batch_pts[i, 2] - centers[j, 2]
+#             dist2 = dx * dx + dy * dy + dz * dz
+#             # Gaussian weight
+#             w = ti.exp(-0.5 * dist2 / sigma2)
+#             s = sign[i]
+#             # Gradient w.r.t opacity accumulates sign * weight * gaussian weight
+#             ti.atomic_add(grad_opacity[j], s * w * weight)
+#             # Gradient w.r.t centre position accumulates
+#             # (dx, dy, dz) * weight * opacity[j] * gaussian weight * sign / sigma2
+#             scale = (w * opacities[j] * s * weight) / sigma2
+#             ti.atomic_add(grad_xyz[j, 0], dx * scale)
+#             ti.atomic_add(grad_xyz[j, 1], dy * scale)
+#             ti.atomic_add(grad_xyz[j, 2], dz * scale)
 
-        for k in range(num_neighbors):
-            j = neighbors[i, k]
-            if j < 0:
-                continue
-            dx = batch_pts[i, 0] - centers[j, 0]
-            dy = batch_pts[i, 1] - centers[j, 1]
-            dz = batch_pts[i, 2] - centers[j, 2]
-            dist2 = dx * dx + dy * dy + dz * dz
-            w = ti.exp(-0.5 * dist2 / sigma2)
-            s = sign[i]
-            ti.atomic_add(grad_opacity[j], s * w * weight)
-            scale = (w * opacities[j] * s * weight) / sigma2
-            ti.atomic_add(grad_xyz[j, 0], dx * scale)
-            ti.atomic_add(grad_xyz[j, 1], dy * scale)
-            ti.atomic_add(grad_xyz[j, 2], dz * scale)
+
+# @ti.kernel
+# def _forward_kernel_neighbors(
+#     batch_pts: ti.types.ndarray(dtype=ti.f32, ndim=2),
+#     centers: ti.types.ndarray(dtype=ti.f32, ndim=2),
+#     opacities: ti.types.ndarray(dtype=ti.f32, ndim=1),
+#     neighbors: ti.types.ndarray(dtype=ti.i32, ndim=2),
+#     neighbor_counts: ti.types.ndarray(dtype=ti.i32, ndim=1),
+#     pred: ti.types.ndarray(dtype=ti.f32, ndim=1),
+#     sigma2: ti.f32,
+# ):
+#     for i in range(batch_pts.shape[0]):
+#         #print(i)
+#         num_neighbors = neighbor_counts[i]
+#         # if i == 0 or i % 10 == 0:  # Output every 10th batch point for debugging
+#         #     print(f"Query Point {i}, Number of Neighbors: {num_neighbors}")
+
+#         for k in range(num_neighbors):
+#             j = neighbors[i, k]
+#             if j < 0:
+#                 continue
+#             dx = batch_pts[i, 0] - centers[j, 0]
+#             dy = batch_pts[i, 1] - centers[j, 1]
+#             dz = batch_pts[i, 2] - centers[j, 2]
+#             dist2 = dx * dx + dy * dy + dz * dz
+#             w = ti.exp(-0.5 * dist2 / sigma2)
+#             ti.atomic_add(pred[i], w * opacities[j])
+
+# @ti.kernel
+# def _backward_kernel_neighbors(
+#     batch_pts: ti.types.ndarray(dtype=ti.f32, ndim=2),
+#     centers: ti.types.ndarray(dtype=ti.f32, ndim=2),
+#     opacities: ti.types.ndarray(dtype=ti.f32, ndim=1),
+#     neighbors: ti.types.ndarray(dtype=ti.i32, ndim=2),
+#     neighbor_counts: ti.types.ndarray(dtype=ti.i32, ndim=1),
+#     sign: ti.types.ndarray(dtype=ti.f32, ndim=1),
+#     grad_xyz: ti.types.ndarray(dtype=ti.f32, ndim=2),
+#     grad_opacity: ti.types.ndarray(dtype=ti.f32, ndim=1),
+#     sigma2: ti.f32,
+#     weight: ti.f32,
+# ):
+#     for i in range(batch_pts.shape[0]):
+#         num_neighbors = neighbor_counts[i]
+#         # if i == 0 or i % 1000000 == 0:  # Output every 10th batch point for debugging
+#         #     print(f"Query Point {i}, Number of Neighbors: {num_neighbors}")
+
+#         for k in range(num_neighbors):
+#             j = neighbors[i, k]
+#             if j < 0:
+#                 continue
+#             dx = batch_pts[i, 0] - centers[j, 0]
+#             dy = batch_pts[i, 1] - centers[j, 1]
+#             dz = batch_pts[i, 2] - centers[j, 2]
+#             dist2 = dx * dx + dy * dy + dz * dz
+#             w = ti.exp(-0.5 * dist2 / sigma2)
+#             s = sign[i]
+#             ti.atomic_add(grad_opacity[j], s * w * weight)
+#             scale = (w * opacities[j] * s * weight) / sigma2
+#             ti.atomic_add(grad_xyz[j, 0], dx * scale)
+#             ti.atomic_add(grad_xyz[j, 1], dy * scale)
+#             ti.atomic_add(grad_xyz[j, 2], dz * scale)
 
 import time
 import numpy as np
@@ -476,8 +476,8 @@ def _forward_kernel_neighbors(
 ):
     for i in range(batch_pts.shape[0]):
         num_neighbors = neighbor_counts[i]
-        if i == 0 or i % 10 == 0:  # Output every 10th batch point for debugging
-            print(f"Query Point {i}, Number of Neighbors: {num_neighbors}")
+        # if i == 0 or i % 10 == 0:  # Output every 10th batch point for debugging
+        #     print(f"Query Point {i}, Number of Neighbors: {num_neighbors}")
 
         for k in range(num_neighbors):
             j = neighbors[i, k]
@@ -505,8 +505,8 @@ def _backward_kernel_neighbors(
 ):
     for i in range(batch_pts.shape[0]):
         num_neighbors = neighbor_counts[i]
-        if i == 0 or i % 10 == 0:  # Output every 10th batch point for debugging
-            print(f"Query Point {i}, Number of Neighbors: {num_neighbors}")
+        # if i == 0 or i % 10 == 0:  # Output every 10th batch point for debugging
+        #     print(f"Query Point {i}, Number of Neighbors: {num_neighbors}")
 
         for k in range(num_neighbors):
             j = neighbors[i, k]
@@ -554,33 +554,43 @@ def compute_opacity_loss_and_gradients_taichi(
     # Build KD-tree and query neighbors
     radius = search_radius_factor * float(sigma)
     print(f"Building KD-tree at {time.time() - start_time:.4f}s")
-    neighbor_lists: List[List[int]] = []
+    
+    # 【核心修改点】硬性限制最大邻居数，防止内存爆炸
+    MAX_K = 128  # 你可以根据精度和显存需求调整这个值，通常 64 或 128 足够了
+    
     try:
         if num_gauss > 0:
             tree = cKDTree(centers_np)
-            neighbor_lists = tree.query_ball_point(batch_pts_np, r=radius)
+            print(f"KD-tree built. Querying neighbors at {time.time() - start_time:.4f}s")
+            
+            # 使用 query 直接返回 NumPy 数组，避免极度缓慢的 Python List 循环
+            # workers=-1 开启多核并行加速
+            distances, indices = tree.query(
+                batch_pts_np, 
+                k=MAX_K, 
+                distance_upper_bound=radius, 
+                workers=-1
+            )
+            
+            # cKDTree.query 对于找不到足够邻居的位置，会填充索引为 'num_gauss'
+            # 我们需要把这些无效索引替换为 -1，以便 Taichi kernel 识别并跳过
+            neighbors_np = indices.astype(np.int32)
+            neighbors_np[neighbors_np == num_gauss] = -1
+            
+            # 计算每个 batch point 实际的有效邻居数量
+            neighbor_counts_np = np.sum(neighbors_np != -1, axis=1).astype(np.int32)
+            max_neighbors = MAX_K
         else:
-            neighbor_lists = [[] for _ in range(B)]
-    except Exception:
-        neighbor_lists = [list(range(num_gauss)) for _ in range(B)]
+            neighbors_np = np.full((B, 1), -1, dtype=np.int32)
+            neighbor_counts_np = np.zeros((B,), dtype=np.int32)
+            max_neighbors = 1
+    except Exception as e:
+        print(f"Warning: KD-Tree failed with error: {e}")
+        neighbors_np = np.full((B, 1), -1, dtype=np.int32)
+        neighbor_counts_np = np.zeros((B,), dtype=np.int32)
+        max_neighbors = 1
 
-    # Replace empty neighbor lists with full set to ensure gradients
-    max_neighbors = 0
-    for lst in neighbor_lists:
-        if not lst:
-            lst.extend(range(num_gauss))
-        if len(lst) > max_neighbors:
-            max_neighbors = len(lst)
-    if max_neighbors == 0:
-        max_neighbors = num_gauss
-
-    # Create padded neighbor arrays and counts
-    neighbors_np = np.full((B, max_neighbors), -1, dtype=np.int32)
-    neighbor_counts_np = np.zeros((B,), dtype=np.int32)
-    for i, lst in enumerate(neighbor_lists):
-        count = len(lst)
-        neighbor_counts_np[i] = count
-        neighbors_np[i, :count] = np.asarray(lst, dtype=np.int32)
+    print(f"Neighbors querying done at {time.time() - start_time:.4f}s")
 
     # Allocate Taichi ndarrays
     ti_centers = ti.ndarray(dtype=ti.f32, shape=(num_gauss, 3))
@@ -602,7 +612,9 @@ def compute_opacity_loss_and_gradients_taichi(
     ti_pred.fill(0.0)
     ti_grad_xyz.fill(0.0)
     ti_grad_opacity.fill(0.0)
-    print(222)
+    
+    print("222 - Taichi Memory allocation and transfers successful.")
+    
     # Forward pass
     _forward_kernel_neighbors(
         ti_batch_pts,
